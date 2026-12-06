@@ -18,7 +18,7 @@
   var burnBtn = document.getElementById("burn-btn");
   var resetBtn = document.getElementById("reset-btn");
   var restartBtn = document.getElementById("restart-btn");
-  var landBtn = document.getElementById("land-btn"); // Новая кнопка
+  var landBtn = document.getElementById("land-btn");
   
   var rcsLeftBtn = document.getElementById("rcs-left");
   var rcsRightBtn = document.getElementById("rcs-right");
@@ -39,20 +39,20 @@
   var START_SPEED = 55;
   var MAX_TIME = 300;
   var LANDING_SPEED_LIMIT = 15;
+  var LANDING_DISTANCE_LIMIT = 60; // Увеличили дистанцию для активации кнопки
 
   var ENGINES = [{ force: 10 }, { force: 25 }, { force: 50 }];
   var currentEngine = 1;
 
-  // --- НАСТРОЙКИ КАМЕРЫ ОТ 3-ГО ЛИЦА ---
+  // Камера от 3-го лица
   var camera = { 
     yaw: 0.6, 
     pitch: 0.25, 
-    distance: 120, // Приблизили камеру
+    distance: 150, 
     target: { x: 0, y: 0, z: 0 }, 
     fov: 60 
   };
   
-  // Переменные для вращения камеры мышкой
   var isDragging = false;
   var lastMouseX = 0, lastMouseY = 0;
 
@@ -76,7 +76,7 @@
   }
   window.addEventListener("resize", function () { fitCanvas(); render(); });
 
-  // --- Управление камерой мышкой ---
+  // Вращение камеры мышкой
   canvas.addEventListener("mousedown", function(e) {
     isDragging = true;
     lastMouseX = e.clientX;
@@ -88,14 +88,12 @@
     var dy = e.clientY - lastMouseY;
     camera.yaw -= dx * 0.005;
     camera.pitch -= dy * 0.005;
-    // Ограничиваем наклон камеры
     camera.pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camera.pitch));
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
   });
   window.addEventListener("mouseup", function() { isDragging = false; });
   
-  // Поддержка тач-скрина
   canvas.addEventListener("touchstart", function(e) {
     if (e.touches.length === 1) {
       isDragging = true;
@@ -194,9 +192,11 @@
     running = false; accumulatedTime = 0; lastTimestamp = 0;
     engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
     
-    // Сброс камеры на начальную позицию (следим за кораблем)
+    // Инициализация камеры относительно корабля
     camera.target = { x: sx, y: sy, z: sz };
-    camera.yaw = 0.6; camera.pitch = 0.25;
+    camera.yaw = 0.6; 
+    camera.pitch = 0.25;
+    camera.distance = 150;
 
     hudTarget.textContent = "1–2";
     updateHud(); hideMessage(); updateButtons();
@@ -224,9 +224,10 @@
       var distanceToMoon = dist(state.ship, WORLD.moon) - WORLD.moon.r;
       var speed = shipSpeed();
       
-      if (inZone && speed < LANDING_SPEED_LIMIT && distanceToMoon < 20) {
+      // Условие: в зоне, скорость ниже лимита и расстояние меньше LANDING_DISTANCE_LIMIT
+      if (inZone && speed < LANDING_SPEED_LIMIT && distanceToMoon < LANDING_DISTANCE_LIMIT) {
         landBtn.disabled = false;
-        landBtn.style.background = "#4ea1ff"; // Синий цвет, когда можно жать
+        landBtn.style.background = "#4ea1ff";
         landBtn.style.color = "#06101f";
         landBtn.textContent = "ПРИЗЕМЛИТЬСЯ!";
       } else {
@@ -239,6 +240,7 @@
       landBtn.disabled = true;
       landBtn.style.background = "#2a3350";
       landBtn.style.color = "#6c7796";
+      landBtn.textContent = "Приземление";
     }
   }
 
@@ -285,10 +287,10 @@
     var s = state.ship;
     var a = accelAt(s);
 
-    // Плавное следование камеры за кораблем
-    camera.target.x += (s.x - camera.target.x) * 10 * dt;
-    camera.target.y += (s.y - camera.target.y) * 10 * dt;
-    camera.target.z += (s.z - camera.target.z) * 10 * dt;
+    // Камера плавно следует за кораблём
+    camera.target.x += (s.x - camera.target.x) * 15 * dt;
+    camera.target.y += (s.y - camera.target.y) * 15 * dt;
+    camera.target.z += (s.z - camera.target.z) * 15 * dt;
 
     var force = 0;
     if (engineThrusting && state.fuel > 0) {
@@ -337,28 +339,23 @@
     }
     
     checkEndConditions();
-    updateHud(); // Обновляем HUD каждый кадр, чтобы кнопка реагировала
+    updateHud();
   }
 
   function checkEndConditions() {
     var s = state.ship;
 
-    // Если врезались в Землю
     if (dist(s, WORLD.earth) <= WORLD.earth.r) {
       endGame("lost", "Аппарат упал на Землю", "Вы слишком близко подошли к Земле."); return;
     }
 
-    // Если коснулись Луны (жесткая посадка)
     if (dist(s, WORLD.moon) <= WORLD.moon.r) {
       var speed = shipSpeed();
       if (speed > LANDING_SPEED_LIMIT) {
         endGame("lost", "Крушение!", "Скорость слишком высока: " + speed.toFixed(1) + ". Максимум: " + LANDING_SPEED_LIMIT);
         return;
       }
-      // Если скорость нормальная, но кнопку не нажали - просто застревание (или можно сделать проигрыш)
-      if (speed <= LANDING_SPEED_LIMIT) {
-         // Ничего не делаем, ждем нажатия кнопки
-      }
+      // Ждём нажатия кнопки приземления
     }
 
     if (Math.sqrt(s.x*s.x + s.y*s.y + s.z*s.z) > 2500) {
@@ -375,7 +372,7 @@
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
-  // --- Логика кнопки приземления ---
+  // Обработчик кнопки приземления
   landBtn.addEventListener("click", function() {
     if (state && state.status === "flying" && !landBtn.disabled) {
       endGame("won", "УСПЕШНАЯ ПОСАДКА!", "Вы мастерски посадили аппарат в жёлтой зоне!");
@@ -524,13 +521,10 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  // --- Отрисовка корабля от 3 лица ---
   function drawShip3D() {
     var p = project(state.ship); if (!p) return;
-    // Размер зависит от масштаба (приближения камеры)
     var size = Math.max(6, Math.min(20, 15 * p.scale));
     
-    // Корабль всегда смотрит по направлению heading, но мы вращаем камеру независимо
     var ang = state.heading * Math.PI / 180;
     var ahead = v3(state.ship.x + Math.cos(ang)*10, state.ship.y, state.ship.z + Math.sin(ang)*10);
     var pa = project(ahead);
@@ -540,8 +534,6 @@
     ctx.translate(p.x, p.y); 
     ctx.rotate(screenAng);
     
-    // Отрисовка 3D пирамидки (тетраэдр)
-    // Нос
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, size * 0.9); 
@@ -550,7 +542,6 @@
     ctx.fillStyle = "#e0e8f0"; 
     ctx.fill();
 
-    // Левый борт
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, size * 0.9); 
@@ -559,7 +550,6 @@
     ctx.fillStyle = "#a0b0c0"; 
     ctx.fill();
 
-    // Правый борт
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, -size * 0.9); 
@@ -568,7 +558,6 @@
     ctx.fillStyle = "#c0d0e0"; 
     ctx.fill();
     
-    // Пламя двигателя
     if (engineThrusting && state.fuel > 0) {
       ctx.beginPath(); 
       ctx.moveTo(-size*1.2, size*0.4); 
