@@ -37,7 +37,7 @@
   var START_ORBIT_OFFSET = 90;
   var START_SPEED = 55;
   var MAX_TIME = 300;
-  var LANDING_SPEED_LIMIT = 15; // Максимальная безопасная скорость касания
+  var LANDING_SPEED_LIMIT = 15;
 
   var ENGINES = [{ force: 10 }, { force: 25 }, { force: 50 }];
   var currentEngine = 1;
@@ -83,42 +83,33 @@
   function length(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
   function dist(a, b) { return Math.sqrt((a.x-b.x)**2 + (a.y-b.y)**2 + (a.z-b.z)**2); }
 
-  // ---------- Зоны посадки (Длинные пояса) ----------
+  // ---------- Жёлтые зоны посадки ----------
   function randomLandingZones(count) {
     var zones = [];
     for (var i = 0; i < count; i++) {
-      // Задаем случайный вектор нормали для центра пояса
-      // Берем широту в пределах от -45 до +45 градусов, чтобы пояс был виден с экватора
       var lat = (Math.random() - 0.5) * Math.PI * 0.8; 
       var lon = Math.random() * Math.PI * 2;
-      
       var dy = Math.sin(lat);
       var dx = Math.cos(lat) * Math.cos(lon);
       var dz = Math.cos(lat) * Math.sin(lon);
 
       zones.push({ 
         dir: v3(dx, dy, dz), 
-        // Ширина пояса (угловой радиус от центра)
-        width: 0.15 + Math.random() * 0.15, 
+        width: 0.25 + Math.random() * 0.2, // Сделал зоны шире
         id: i + 1 
       });
     }
     return zones;
   }
 
-  // Проверка: попали ли мы на пояс
   function checkLandedInZone(point, moon, zone) {
     var dx = point.x - moon.x, dy = point.y - moon.y, dz = point.z - moon.z;
     var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len === 0) return false;
     dx /= len; dy /= len; dz /= len;
 
-    // Скалярное произведение показывает, насколько точка близка к центру пояса по широте.
-    // Долгота (поворот вокруг оси) здесь не проверяется, поэтому пояс получается "бесконечным" вдоль экватора.
     var dot = dx * zone.dir.x + dy * zone.dir.y + dz * zone.dir.z;
     var angle = Math.acos(Math.max(-1, Math.min(1, dot)));
-    
-    // Если угол отклонения меньше ширины пояса — мы попали.
     return angle <= zone.width;
   }
 
@@ -146,7 +137,7 @@
       ship: { x: sx, y: sy, z: sz, vx: tangent.x * START_SPEED, vy: tangent.y * START_SPEED, vz: tangent.z * START_SPEED },
       time: 0, fuel: startFuel,
       trail: [v3(sx, sy, sz)], status: "idle",
-      zones: randomLandingZones(2), // 2 пояса
+      zones: randomLandingZones(2),
       heading: 90
     };
 
@@ -223,27 +214,29 @@
     var thrustX = Math.cos(rad) * force;
     var thrustZ = Math.sin(rad) * force;
 
-    var rcsForce = 15; 
+    // --- ИЗМЕНЕНИЕ: RCS теперь только поворачивает, без физического толчка ---
     var rcsX = 0, rcsZ = 0;
     
     if (state.fuel > 0) {
       if (rcsLeft || keys.left) {
         state.heading = (state.heading - 90 * dt) % 360;
         if (state.heading < 0) state.heading += 360;
-        rcsX += -Math.sin(rad) * rcsForce;
-        rcsZ += Math.cos(rad) * rcsForce;
-        state.fuel -= rcsForce * dt * 0.1;
+        state.fuel -= 5 * dt; // Небольшой расход топлива на поворот
       }
       if (rcsRight || keys.right) {
         state.heading = (state.heading + 90 * dt) % 360;
-        rcsX += Math.sin(rad) * rcsForce;
-        rcsZ += -Math.cos(rad) * rcsForce;
-        state.fuel -= rcsForce * dt * 0.1;
+        state.fuel -= 5 * dt;
       }
       if (rcsDown || keys.down) {
-        rcsX += -Math.cos(rad) * rcsForce;
-        rcsZ += -Math.sin(rad) * rcsForce;
-        state.fuel -= rcsForce * dt * 0.1;
+        // Тормоз: гасим скорость в направлении движения (просто уменьшаем вектор скорости)
+        var spd = shipSpeed();
+        if (spd > 0.1) {
+          var brakeFactor = Math.max(0, 1 - 2.5 * dt); // Тормозим со временем
+          s.vx *= brakeFactor;
+          s.vy *= brakeFactor;
+          s.vz *= brakeFactor;
+          state.fuel -= 10 * dt;
+        }
       }
     }
 
@@ -285,7 +278,7 @@
       if (hitZone) {
         endGame("won", "Мягкая посадка!", "Вы прилунились на полосу №" + hitZone.id + ". Скорость: " + speed.toFixed(1));
       } else {
-        endGame("lost", "Посадка вне зоны", "Вы коснулись Луны, но не попали в синюю посадочную полосу.");
+        endGame("lost", "Посадка вне зоны", "Вы коснулись Луны, но не попали в жёлтую посадочную полосу.");
       }
       return;
     }
@@ -304,7 +297,7 @@
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
-  // ---------- Отрисовка ----------
+  // ---------- Отрисовка (3D) ----------
   function render() {
     var w = canvas.clientWidth, h = canvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
@@ -332,7 +325,7 @@
       if (item.kind === "sphere") drawSphere(item.body, item.color1, item.color2, item.label);
       else if (item.kind === "zone") drawZone(item.zone);
     }
-    drawShip();
+    drawShip3D();
   }
 
   function drawStars() {
@@ -344,10 +337,19 @@
     var p = project(body); if (!p) return;
     var r = body.r * p.scale; if (r < 1) return;
 
+    // 3D-эффект сферы: радиальный градиент со смещением
     var grad = ctx.createRadialGradient(p.x - r*0.3, p.y - r*0.3, r*0.1, p.x, p.y, r);
-    grad.addColorStop(0, color1); grad.addColorStop(1, color2);
+    grad.addColorStop(0, color1); 
+    grad.addColorStop(0.7, color2);
+    grad.addColorStop(1, "#000000");
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
     ctx.fillStyle = grad; ctx.fill();
+    
+    // Блик
+    ctx.beginPath(); 
+    ctx.arc(p.x - r*0.2, p.y - r*0.2, r*0.15, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fill();
+
     ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(label, p.x, p.y + r + 16);
   }
 
@@ -356,12 +358,11 @@
     return v3(m.x + zone.dir.x * m.r, m.y + zone.dir.y * m.r, m.z + zone.dir.z * m.r);
   }
 
-  // Отрисовка пояса (длинной полосы)
+  // Отрисовка ЖЁЛТЫХ поясов
   function drawZone(zone) {
     var m = WORLD.moon;
     var centerW = zoneCenterWorld(zone);
     
-    // Находим векторы, перпендикулярные нормали пояса (чтобы нарисовать длинную полосу вдоль экватора)
     var n = zone.dir;
     var t1 = v3(1, 0, 0);
     if (Math.abs(n.x) > 0.9) t1 = v3(0, 1, 0);
@@ -380,15 +381,11 @@
       t2.x * n.y - t2.y * n.x
     );
 
-    // Строим две линии: верхнюю и нижнюю границу пояса (по широте)
     var lines = [];
     for (var side = -1; side <= 1; side += 2) {
       var arcPoints = [];
-      // Идем по долготе (0 до 2ПИ), чтобы нарисовать длинную полосу вокруг всей Луны
       for (var j = 0; j <= 36; j++) {
         var lon = (j / 36) * Math.PI * 2;
-        
-        // Точка на поверхности сферы на заданной широте (zone.width)
         var lat = zone.width * side;
         
         var wx = m.x + m.r * (n.x * Math.cos(lat) + (t1f.x * Math.cos(lon) + t2.x * Math.sin(lon)) * Math.sin(lat));
@@ -408,9 +405,9 @@
     var facing = toCam.x*n.x + toCam.y*n.y + toCam.z*n.z;
     var alpha = Math.max(0.15, Math.min(1, (facing + 0.3) / 1.3));
 
-    // Рисуем две линии пояса
-    ctx.strokeStyle = "rgba(80, 180, 255, " + alpha + ")";
-    ctx.lineWidth = 4;
+    // Жёлтый цвет зон
+    ctx.strokeStyle = "rgba(255, 215, 0, " + alpha + ")"; 
+    ctx.lineWidth = 5;
     
     for (var l = 0; l < lines.length; l++) {
       var pts = lines[l];
@@ -418,17 +415,15 @@
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (var k = 1; k < pts.length; k++) {
-        // Если точка за камерой, прерываем линию (грубая обработка)
         if (pts[k].depth > camera.distance) { ctx.moveTo(pts[k].x, pts[k].y); continue; }
         ctx.lineTo(pts[k].x, pts[k].y);
       }
       ctx.stroke();
     }
 
-    // Рисуем номер зоны в центре пояса
     var labelP = project(centerW);
     if (labelP) {
-      ctx.fillStyle = "rgba(255, 255, 255, " + alpha + ")";
+      ctx.fillStyle = "rgba(255, 215, 0, " + alpha + ")";
       ctx.font = "bold 14px system-ui";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -449,120 +444,31 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  function drawShip() {
+  // ---------- Корабль в 3D (Пирамида) ----------
+  function drawShip3D() {
     var p = project(state.ship); if (!p) return;
-    var size = Math.max(4, Math.min(14, 10 * p.scale));
+    var size = Math.max(6, Math.min(18, 12 * p.scale));
     
     var ang = state.heading * Math.PI / 180;
+    // Направление "вперёд" на экране
     var ahead = v3(state.ship.x + Math.cos(ang)*10, state.ship.y, state.ship.z + Math.sin(ang)*10);
     var pa = project(ahead);
-    var drawAng = pa ? Math.atan2(pa.y - p.y, pa.x - p.x) : 0;
+    var screenAng = pa ? Math.atan2(pa.y - p.y, pa.x - p.x) : 0;
 
-    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(drawAng);
+    ctx.save(); 
+    ctx.translate(p.x, p.y); 
+    ctx.rotate(screenAng);
     
-    if (engineThrusting && state.fuel > 0) {
-      ctx.beginPath(); ctx.moveTo(-size*1.5, size*0.5); ctx.lineTo(-size*2.5, 0); ctx.lineTo(-size*1.5, -size*0.5);
-      ctx.fillStyle = "#ff9e4e"; ctx.fill();
-    }
-    if ((rcsDown || keys.down) && state.fuel > 0) {
-      ctx.beginPath(); ctx.moveTo(size*1.5, size*0.5); ctx.lineTo(size*2.5, 0); ctx.lineTo(size*1.5, -size*0.5);
-      ctx.fillStyle = "#4ea1ff"; ctx.fill();
-    }
-    
-    ctx.beginPath(); ctx.moveTo(size*1.6, 0); ctx.lineTo(-size, size*0.9); ctx.lineTo(-size, -size*0.9); ctx.closePath();
-    ctx.fillStyle = "#ffffff"; ctx.fill(); 
-    ctx.restore();
-  }
+    // Отрисовка пирамиды (тетраэдра) с гранями
+    // Верхняя грань (светлая)
+    ctx.beginPath();
+    ctx.moveTo(size * 1.5, 0); // Нос
+    ctx.lineTo(-size * 0.8, size * 0.9); // Левый низ
+    ctx.lineTo(-size * 0.8, -size * 0.9); // Правый низ
+    ctx.closePath();
+    ctx.fillStyle = "#e0e8f0"; 
+    ctx.fill();
 
-  function loop(timestamp) {
-    if (!lastTimestamp) lastTimestamp = timestamp;
-    var dt = (timestamp - lastTimestamp) / 1000;
-    lastTimestamp = timestamp; if (dt > 0.1) dt = 0.1;
-
-    if (running && state && state.status === "flying") {
-      accumulatedTime += dt;
-      while (accumulatedTime >= STEP) {
-        stepPhysics(STEP); accumulatedTime -= STEP;
-        if (!running || state.status !== "flying") break;
-      }
-      updateHud();
-    }
-    render();
-    requestAnimationFrame(loop);
-  }
-
-  function startFlight() {
-    if (!state || state.status === "flying" || state.status === "won" || state.status === "lost") return;
-    state.status = "flying"; running = true; lastTimestamp = 0; accumulatedTime = 0;
-    hideMessage(); updateButtons();
-  }
-
-  function resetGame() { resetState(); render(); }
-
-  // --- Обработчики интерфейса ---
-  engineBtns.forEach(function(btn) {
-    btn.addEventListener("click", function() {
-      if (state && state.status === "flying") return;
-      currentEngine = parseInt(btn.dataset.idx, 10);
-      engineBtns.forEach(function(b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-    });
-  });
-
-  fuelSlider.addEventListener("input", function() { fuelValue.textContent = fuelSlider.value; });
-
-  burnBtn.addEventListener("mousedown", function() { if(state && state.status==="flying" && state.fuel>0) engineThrusting = true; });
-  burnBtn.addEventListener("mouseup", function() { engineThrusting = false; });
-  burnBtn.addEventListener("mouseleave", function() { engineThrusting = false; });
-  burnBtn.addEventListener("touchstart", function(e) { e.preventDefault(); if(state && state.status==="flying" && state.fuel>0) engineThrusting = true; });
-  burnBtn.addEventListener("touchend", function(e) { e.preventDefault(); engineThrusting = false; });
-
-  function bindHold(btn, on, off) {
-    btn.addEventListener("mousedown", function() { if(state && state.status==="flying" && state.fuel>0) on(); });
-    btn.addEventListener("mouseup", off);
-    btn.addEventListener("mouseleave", off);
-    btn.addEventListener("touchstart", function(e) { e.preventDefault(); if(state && state.status==="flying" && state.fuel>0) on(); });
-    btn.addEventListener("touchend", function(e) { e.preventDefault(); off(); });
-  }
-  bindHold(rcsLeftBtn, function(){ rcsLeft = true; }, function(){ rcsLeft = false; });
-  bindHold(rcsRightBtn, function(){ rcsRight = true; }, function(){ rcsRight = false; });
-  bindHold(rcsDownBtn, function(){ rcsDown = true; }, function(){ rcsDown = false; });
-
-  startBtn.addEventListener("click", startFlight);
-  resetBtn.addEventListener("click", resetGame);
-  restartBtn.addEventListener("click", resetGame);
-
-  document.addEventListener("keydown", function (e) {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Spacebar", "w", "a", "s", "d", "W", "A", "S", "D"].includes(e.key)) {
-      e.preventDefault();
-    }
-    
-    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
-    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
-    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
-    
-    if ((e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") && state && state.status === "flying" && state.fuel > 0) {
-      engineThrusting = true;
-    }
-    if (e.key === "Enter") {
-      if (state && state.status === "idle") startFlight();
-      else if (state && (state.status === "won" || state.status === "lost")) resetGame();
-    }
-  });
-
-  document.addEventListener("keyup", function (e) {
-    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
-    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
-    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
-    if (e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
-      engineThrusting = false;
-    }
-  });
-
-  // Инициализация
-  fuelValue.textContent = fuelSlider.value;
-  engineBtns[1].classList.add("active");
-  fitCanvas();
-  resetState();
-  requestAnimationFrame(loop);
-})();
+    // Боковая грань (темнее)
+    ctx.beginPath();
+    ctx
