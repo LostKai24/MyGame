@@ -18,6 +18,7 @@
   var burnBtn = document.getElementById("burn-btn");
   var resetBtn = document.getElementById("reset-btn");
   var restartBtn = document.getElementById("restart-btn");
+  var landBtn = document.getElementById("land-btn"); // Новая кнопка
   
   var rcsLeftBtn = document.getElementById("rcs-left");
   var rcsRightBtn = document.getElementById("rcs-right");
@@ -42,7 +43,18 @@
   var ENGINES = [{ force: 10 }, { force: 25 }, { force: 50 }];
   var currentEngine = 1;
 
-  var camera = { yaw: 0.6, pitch: 0.25, distance: 900, target: { x: 20, y: 10, z: -10 }, fov: 60 };
+  // --- НАСТРОЙКИ КАМЕРЫ ОТ 3-ГО ЛИЦА ---
+  var camera = { 
+    yaw: 0.6, 
+    pitch: 0.25, 
+    distance: 120, // Приблизили камеру
+    target: { x: 0, y: 0, z: 0 }, 
+    fov: 60 
+  };
+  
+  // Переменные для вращения камеры мышкой
+  var isDragging = false;
+  var lastMouseX = 0, lastMouseY = 0;
 
   var state = null;
   var running = false;
@@ -63,6 +75,45 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   window.addEventListener("resize", function () { fitCanvas(); render(); });
+
+  // --- Управление камерой мышкой ---
+  canvas.addEventListener("mousedown", function(e) {
+    isDragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  });
+  window.addEventListener("mousemove", function(e) {
+    if (!isDragging) return;
+    var dx = e.clientX - lastMouseX;
+    var dy = e.clientY - lastMouseY;
+    camera.yaw -= dx * 0.005;
+    camera.pitch -= dy * 0.005;
+    // Ограничиваем наклон камеры
+    camera.pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camera.pitch));
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  });
+  window.addEventListener("mouseup", function() { isDragging = false; });
+  
+  // Поддержка тач-скрина
+  canvas.addEventListener("touchstart", function(e) {
+    if (e.touches.length === 1) {
+      isDragging = true;
+      lastMouseX = e.touches[0].clientX;
+      lastMouseY = e.touches[0].clientY;
+    }
+  });
+  window.addEventListener("touchmove", function(e) {
+    if (!isDragging || e.touches.length !== 1) return;
+    var dx = e.touches[0].clientX - lastMouseX;
+    var dy = e.touches[0].clientY - lastMouseY;
+    camera.yaw -= dx * 0.005;
+    camera.pitch -= dy * 0.005;
+    camera.pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camera.pitch));
+    lastMouseX = e.touches[0].clientX;
+    lastMouseY = e.touches[0].clientY;
+  });
+  window.addEventListener("touchend", function() { isDragging = false; });
 
   function project(p) {
     var dx = p.x - camera.target.x, dy = p.y - camera.target.y, dz = p.z - camera.target.z;
@@ -143,6 +194,10 @@
     running = false; accumulatedTime = 0; lastTimestamp = 0;
     engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
     
+    // Сброс камеры на начальную позицию (следим за кораблем)
+    camera.target = { x: sx, y: sy, z: sz };
+    camera.yaw = 0.6; camera.pitch = 0.25;
+
     hudTarget.textContent = "1–2";
     updateHud(); hideMessage(); updateButtons();
   }
@@ -157,6 +212,34 @@
     hudTime.textContent = state.time.toFixed(1) + " с";
     hudSpeed.textContent = shipSpeed().toFixed(1);
     hudFuel.textContent = Math.max(0, state.fuel).toFixed(1);
+    
+    // Проверка условий для активации кнопки приземления
+    if (state.status === "flying") {
+      var inZone = false;
+      for (var i = 0; i < state.zones.length; i++) {
+        if (checkLandedInZone(state.ship, WORLD.moon, state.zones[i])) {
+          inZone = true; break;
+        }
+      }
+      var distanceToMoon = dist(state.ship, WORLD.moon) - WORLD.moon.r;
+      var speed = shipSpeed();
+      
+      if (inZone && speed < LANDING_SPEED_LIMIT && distanceToMoon < 20) {
+        landBtn.disabled = false;
+        landBtn.style.background = "#4ea1ff"; // Синий цвет, когда можно жать
+        landBtn.style.color = "#06101f";
+        landBtn.textContent = "ПРИЗЕМЛИТЬСЯ!";
+      } else {
+        landBtn.disabled = true;
+        landBtn.style.background = "#2a3350";
+        landBtn.style.color = "#6c7796";
+        landBtn.textContent = "Приземление";
+      }
+    } else {
+      landBtn.disabled = true;
+      landBtn.style.background = "#2a3350";
+      landBtn.style.color = "#6c7796";
+    }
   }
 
   function updateButtons() {
@@ -201,6 +284,11 @@
   function stepPhysics(dt) {
     var s = state.ship;
     var a = accelAt(s);
+
+    // Плавное следование камеры за кораблем
+    camera.target.x += (s.x - camera.target.x) * 10 * dt;
+    camera.target.y += (s.y - camera.target.y) * 10 * dt;
+    camera.target.z += (s.z - camera.target.z) * 10 * dt;
 
     var force = 0;
     if (engineThrusting && state.fuel > 0) {
@@ -247,35 +335,30 @@
       trail.push(v3(s.x, s.y, s.z));
       if (trail.length > 2500) trail.shift();
     }
+    
     checkEndConditions();
+    updateHud(); // Обновляем HUD каждый кадр, чтобы кнопка реагировала
   }
 
   function checkEndConditions() {
     var s = state.ship;
 
+    // Если врезались в Землю
     if (dist(s, WORLD.earth) <= WORLD.earth.r) {
       endGame("lost", "Аппарат упал на Землю", "Вы слишком близко подошли к Земле."); return;
     }
 
+    // Если коснулись Луны (жесткая посадка)
     if (dist(s, WORLD.moon) <= WORLD.moon.r) {
       var speed = shipSpeed();
       if (speed > LANDING_SPEED_LIMIT) {
-        endGame("lost", "Слишком высокая скорость!", "Вы разбились о Луну. Скорость при касании: " + speed.toFixed(1) + " (Максимум: " + LANDING_SPEED_LIMIT + ").");
+        endGame("lost", "Крушение!", "Скорость слишком высока: " + speed.toFixed(1) + ". Максимум: " + LANDING_SPEED_LIMIT);
         return;
       }
-      
-      var hitZone = null;
-      for (var i = 0; i < state.zones.length; i++) {
-        if (checkLandedInZone(s, WORLD.moon, state.zones[i])) {
-          hitZone = state.zones[i]; break;
-        }
+      // Если скорость нормальная, но кнопку не нажали - просто застревание (или можно сделать проигрыш)
+      if (speed <= LANDING_SPEED_LIMIT) {
+         // Ничего не делаем, ждем нажатия кнопки
       }
-      if (hitZone) {
-        endGame("won", "Мягкая посадка!", "Вы прилунились на полосу №" + hitZone.id + ". Скорость: " + speed.toFixed(1));
-      } else {
-        endGame("lost", "Посадка вне зоны", "Вы коснулись Луны, но не попали в жёлтую посадочную полосу.");
-      }
-      return;
     }
 
     if (Math.sqrt(s.x*s.x + s.y*s.y + s.z*s.z) > 2500) {
@@ -291,6 +374,13 @@
     engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
+
+  // --- Логика кнопки приземления ---
+  landBtn.addEventListener("click", function() {
+    if (state && state.status === "flying" && !landBtn.disabled) {
+      endGame("won", "УСПЕШНАЯ ПОСАДКА!", "Вы мастерски посадили аппарат в жёлтой зоне!");
+    }
+  });
 
   function render() {
     var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -434,10 +524,13 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
+  // --- Отрисовка корабля от 3 лица ---
   function drawShip3D() {
     var p = project(state.ship); if (!p) return;
-    var size = Math.max(6, Math.min(18, 12 * p.scale));
+    // Размер зависит от масштаба (приближения камеры)
+    var size = Math.max(6, Math.min(20, 15 * p.scale));
     
+    // Корабль всегда смотрит по направлению heading, но мы вращаем камеру независимо
     var ang = state.heading * Math.PI / 180;
     var ahead = v3(state.ship.x + Math.cos(ang)*10, state.ship.y, state.ship.z + Math.sin(ang)*10);
     var pa = project(ahead);
@@ -447,7 +540,8 @@
     ctx.translate(p.x, p.y); 
     ctx.rotate(screenAng);
     
-    // Отрисовка пирамиды (тетраэдра)
+    // Отрисовка 3D пирамидки (тетраэдр)
+    // Нос
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, size * 0.9); 
@@ -456,6 +550,7 @@
     ctx.fillStyle = "#e0e8f0"; 
     ctx.fill();
 
+    // Левый борт
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, size * 0.9); 
@@ -464,6 +559,7 @@
     ctx.fillStyle = "#a0b0c0"; 
     ctx.fill();
 
+    // Правый борт
     ctx.beginPath();
     ctx.moveTo(size * 1.5, 0); 
     ctx.lineTo(-size * 0.8, -size * 0.9); 
@@ -472,6 +568,7 @@
     ctx.fillStyle = "#c0d0e0"; 
     ctx.fill();
     
+    // Пламя двигателя
     if (engineThrusting && state.fuel > 0) {
       ctx.beginPath(); 
       ctx.moveTo(-size*1.2, size*0.4); 
@@ -494,7 +591,6 @@
         stepPhysics(STEP); accumulatedTime -= STEP;
         if (!running || state.status !== "flying") break;
       }
-      updateHud();
     }
     render();
     requestAnimationFrame(loop);
