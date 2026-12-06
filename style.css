@@ -46,7 +46,6 @@ button:disabled { background: #2a3350; color: #6c7796; cursor: default; }
 #burn-btn { background: #ff9e4e; color: #1f0b00; }
 #burn-btn:active { background: #ffb673; }
 
-/* RCS двигатели */
 .rcs-row { margin-top: 4px; }
 .rcs-btn { background: #2a3350; color: #e8eefc; border: 1px solid #3a4a75; font-size: 12px; }
 .rcs-btn:active { background: #3a4a75; }
