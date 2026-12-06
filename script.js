@@ -39,12 +39,11 @@
   var START_SPEED = 55;
   var MAX_TIME = 300;
   var LANDING_SPEED_LIMIT = 15;
-  var LANDING_DISTANCE_LIMIT = 60; // Увеличили дистанцию для активации кнопки
+  var LANDING_DISTANCE_LIMIT = 60;
 
   var ENGINES = [{ force: 10 }, { force: 25 }, { force: 50 }];
   var currentEngine = 1;
 
-  // Камера от 3-го лица
   var camera = { 
     yaw: 0.6, 
     pitch: 0.25, 
@@ -94,6 +93,7 @@
   });
   window.addEventListener("mouseup", function() { isDragging = false; });
   
+  // Вращение камеры тачем
   canvas.addEventListener("touchstart", function(e) {
     if (e.touches.length === 1) {
       isDragging = true;
@@ -192,7 +192,6 @@
     running = false; accumulatedTime = 0; lastTimestamp = 0;
     engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
     
-    // Инициализация камеры относительно корабля
     camera.target = { x: sx, y: sy, z: sz };
     camera.yaw = 0.6; 
     camera.pitch = 0.25;
@@ -213,7 +212,6 @@
     hudSpeed.textContent = shipSpeed().toFixed(1);
     hudFuel.textContent = Math.max(0, state.fuel).toFixed(1);
     
-    // Проверка условий для активации кнопки приземления
     if (state.status === "flying") {
       var inZone = false;
       for (var i = 0; i < state.zones.length; i++) {
@@ -224,7 +222,6 @@
       var distanceToMoon = dist(state.ship, WORLD.moon) - WORLD.moon.r;
       var speed = shipSpeed();
       
-      // Условие: в зоне, скорость ниже лимита и расстояние меньше LANDING_DISTANCE_LIMIT
       if (inZone && speed < LANDING_SPEED_LIMIT && distanceToMoon < LANDING_DISTANCE_LIMIT) {
         landBtn.disabled = false;
         landBtn.style.background = "#4ea1ff";
@@ -355,7 +352,6 @@
         endGame("lost", "Крушение!", "Скорость слишком высока: " + speed.toFixed(1) + ". Максимум: " + LANDING_SPEED_LIMIT);
         return;
       }
-      // Ждём нажатия кнопки приземления
     }
 
     if (Math.sqrt(s.x*s.x + s.y*s.y + s.z*s.z) > 2500) {
@@ -372,7 +368,6 @@
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
-  // Обработчик кнопки приземления
   landBtn.addEventListener("click", function() {
     if (state && state.status === "flying" && !landBtn.disabled) {
       endGame("won", "УСПЕШНАЯ ПОСАДКА!", "Вы мастерски посадили аппарат в жёлтой зоне!");
@@ -521,52 +516,79 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
+  // --- Истинная 3D-отрисовка корабля (Пирамида) ---
   function drawShip3D() {
-    var p = project(state.ship); if (!p) return;
-    var size = Math.max(6, Math.min(20, 15 * p.scale));
+    var s = state.ship;
+    var size = 12; 
     
-    var ang = state.heading * Math.PI / 180;
-    var ahead = v3(state.ship.x + Math.cos(ang)*10, state.ship.y, state.ship.z + Math.sin(ang)*10);
-    var pa = project(ahead);
-    var screenAng = pa ? Math.atan2(pa.y - p.y, pa.x - p.x) : 0;
+    // 1. Вычисляем 3D-координаты вершин пирамиды
+    var nose = v3(s.x + Math.cos(state.heading * Math.PI / 180) * size, s.y, s.z + Math.sin(state.heading * Math.PI / 180) * size);
+    var backLeft = v3(
+      s.x + Math.cos((state.heading + 140) * Math.PI / 180) * size, 
+      s.y + size * 0.6, 
+      s.z + Math.sin((state.heading + 140) * Math.PI / 180) * size
+    );
+    var backRight = v3(
+      s.x + Math.cos((state.heading - 140) * Math.PI / 180) * size, 
+      s.y + size * 0.6, 
+      s.z + Math.sin((state.heading - 140) * Math.PI / 180) * size
+    );
+    var backBottom = v3(
+      s.x + Math.cos(state.heading * Math.PI / 180) * -size * 0.5, 
+      s.y - size * 0.6, 
+      s.z + Math.sin(state.heading * Math.PI / 180) * -size * 0.5
+    );
 
-    ctx.save(); 
-    ctx.translate(p.x, p.y); 
-    ctx.rotate(screenAng);
-    
-    ctx.beginPath();
-    ctx.moveTo(size * 1.5, 0); 
-    ctx.lineTo(-size * 0.8, size * 0.9); 
-    ctx.lineTo(-size * 0.8, -size * 0.9); 
-    ctx.closePath();
-    ctx.fillStyle = "#e0e8f0"; 
-    ctx.fill();
+    // 2. Проецируем вершины на экран
+    var pNose = project(nose);
+    var pLeft = project(backLeft);
+    var pRight = project(backRight);
+    var pBottom = project(backBottom);
 
-    ctx.beginPath();
-    ctx.moveTo(size * 1.5, 0); 
-    ctx.lineTo(-size * 0.8, size * 0.9); 
-    ctx.lineTo(-size * 1.2, 0); 
-    ctx.closePath();
-    ctx.fillStyle = "#a0b0c0"; 
-    ctx.fill();
+    if (!pNose || !pLeft || !pRight || !pBottom) return;
 
-    ctx.beginPath();
-    ctx.moveTo(size * 1.5, 0); 
-    ctx.lineTo(-size * 0.8, -size * 0.9); 
-    ctx.lineTo(-size * 1.2, 0); 
-    ctx.closePath();
-    ctx.fillStyle = "#c0d0e0"; 
-    ctx.fill();
-    
+    // 3. Сортируем грани по глубине
+    var faces = [
+      { p: [pNose, pLeft, pRight], color: "#e0e8f0", depth: (pNose.depth + pLeft.depth + pRight.depth) / 3 }, 
+      { p: [pNose, pLeft, pBottom], color: "#a0b0c0", depth: (pNose.depth + pLeft.depth + pBottom.depth) / 3 }, 
+      { p: [pNose, pRight, pBottom], color: "#c0d0e0", depth: (pNose.depth + pRight.depth + pBottom.depth) / 3 }, 
+      { p: [pLeft, pRight, pBottom], color: "#8090a0", depth: (pLeft.depth + pRight.depth + pBottom.depth) / 3 }  
+    ];
+
+    faces.sort(function(a, b) { return b.depth - a.depth; });
+
+    // 4. Рисуем грани
+    faces.forEach(function(face) {
+      ctx.beginPath();
+      ctx.moveTo(face.p[0].x, face.p[0].y);
+      ctx.lineTo(face.p[1].x, face.p[1].y);
+      ctx.lineTo(face.p[2].x, face.p[2].y);
+      ctx.closePath();
+      ctx.fillStyle = face.color;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.2)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    // 5. Пламя двигателя
     if (engineThrusting && state.fuel > 0) {
-      ctx.beginPath(); 
-      ctx.moveTo(-size*1.2, size*0.4); 
-      ctx.lineTo(-size*2.2, 0); 
-      ctx.lineTo(-size*1.2, -size*0.4);
-      ctx.fillStyle = "#ff9e4e"; ctx.fill();
+      var flameTip = v3(
+        s.x + Math.cos(state.heading * Math.PI / 180) * -size * 1.8, 
+        s.y, 
+        s.z + Math.sin(state.heading * Math.PI / 180) * -size * 1.8
+      );
+      var pFlameTip = project(flameTip);
+      if (pFlameTip) {
+        ctx.beginPath();
+        ctx.moveTo(pBottom.x, pBottom.y);
+        ctx.lineTo(pLeft.x, pLeft.y);
+        ctx.lineTo(pFlameTip.x, pFlameTip.y);
+        ctx.closePath();
+        ctx.fillStyle = "#ff9e4e";
+        ctx.fill();
+      }
     }
-    
-    ctx.restore();
   }
 
   function loop(timestamp) {
