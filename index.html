@@ -25,6 +25,7 @@
     </div>
 
     <footer id="controls">
+      <!-- Выбор двигателя -->
       <div class="control-row">
         <span class="label">Марш. двиг:</span>
         <div class="engine-buttons" id="engine-container">
@@ -34,17 +35,25 @@
         </div>
       </div>
       
+      <!-- Выбор топлива -->
       <div class="control-row">
         <label for="fuel-slider">Топливо</label>
         <input id="fuel-slider" type="range" min="100" max="1500" value="500" step="50">
         <span id="fuel-value">500</span>
       </div>
 
+      <!-- Управление -->
       <div class="button-row">
         <button id="start-btn" type="button">Старт</button>
         <button id="burn-btn" type="button">Тяга (W)</button>
         <button id="reset-btn" type="button">Сброс</button>
       </div>
+      
+      <!-- НОВАЯ КНОПКА ПРИЗЕМЛЕНИЯ -->
+      <div class="button-row" style="grid-template-columns: 1fr;">
+        <button id="land-btn" type="button" disabled style="background: #2a3350; color: #6c7796;">Приземление</button>
+      </div>
+      
       <div class="button-row rcs-row">
         <button id="rcs-left" class="rcs-btn" type="button">◀ Поворот (A)</button>
         <button id="rcs-down" class="rcs-btn" type="button">▼ Тормоз (S)</button>
