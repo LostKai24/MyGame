@@ -83,7 +83,6 @@
   function length(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
   function dist(a, b) { return Math.sqrt((a.x-b.x)**2 + (a.y-b.y)**2 + (a.z-b.z)**2); }
 
-  // ---------- Жёлтые зоны посадки ----------
   function randomLandingZones(count) {
     var zones = [];
     for (var i = 0; i < count; i++) {
@@ -95,7 +94,7 @@
 
       zones.push({ 
         dir: v3(dx, dy, dz), 
-        width: 0.25 + Math.random() * 0.2, // Сделал зоны шире
+        width: 0.25 + Math.random() * 0.2, 
         id: i + 1 
       });
     }
@@ -214,24 +213,20 @@
     var thrustX = Math.cos(rad) * force;
     var thrustZ = Math.sin(rad) * force;
 
-    // --- ИЗМЕНЕНИЕ: RCS теперь только поворачивает, без физического толчка ---
-    var rcsX = 0, rcsZ = 0;
-    
     if (state.fuel > 0) {
       if (rcsLeft || keys.left) {
         state.heading = (state.heading - 90 * dt) % 360;
         if (state.heading < 0) state.heading += 360;
-        state.fuel -= 5 * dt; // Небольшой расход топлива на поворот
+        state.fuel -= 5 * dt;
       }
       if (rcsRight || keys.right) {
         state.heading = (state.heading + 90 * dt) % 360;
         state.fuel -= 5 * dt;
       }
       if (rcsDown || keys.down) {
-        // Тормоз: гасим скорость в направлении движения (просто уменьшаем вектор скорости)
         var spd = shipSpeed();
         if (spd > 0.1) {
-          var brakeFactor = Math.max(0, 1 - 2.5 * dt); // Тормозим со временем
+          var brakeFactor = Math.max(0, 1 - 2.5 * dt);
           s.vx *= brakeFactor;
           s.vy *= brakeFactor;
           s.vz *= brakeFactor;
@@ -240,9 +235,9 @@
       }
     }
 
-    s.vx += (a.ax + thrustX + rcsX) * dt;
+    s.vx += (a.ax + thrustX) * dt;
     s.vy += a.ay * dt;
-    s.vz += (a.az + thrustZ + rcsZ) * dt;
+    s.vz += (a.az + thrustZ) * dt;
     
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     state.time += dt;
@@ -297,7 +292,6 @@
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
-  // ---------- Отрисовка (3D) ----------
   function render() {
     var w = canvas.clientWidth, h = canvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
@@ -337,7 +331,6 @@
     var p = project(body); if (!p) return;
     var r = body.r * p.scale; if (r < 1) return;
 
-    // 3D-эффект сферы: радиальный градиент со смещением
     var grad = ctx.createRadialGradient(p.x - r*0.3, p.y - r*0.3, r*0.1, p.x, p.y, r);
     grad.addColorStop(0, color1); 
     grad.addColorStop(0.7, color2);
@@ -345,7 +338,6 @@
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
     ctx.fillStyle = grad; ctx.fill();
     
-    // Блик
     ctx.beginPath(); 
     ctx.arc(p.x - r*0.2, p.y - r*0.2, r*0.15, 0, Math.PI*2);
     ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fill();
@@ -358,7 +350,6 @@
     return v3(m.x + zone.dir.x * m.r, m.y + zone.dir.y * m.r, m.z + zone.dir.z * m.r);
   }
 
-  // Отрисовка ЖЁЛТЫХ поясов
   function drawZone(zone) {
     var m = WORLD.moon;
     var centerW = zoneCenterWorld(zone);
@@ -405,7 +396,6 @@
     var facing = toCam.x*n.x + toCam.y*n.y + toCam.z*n.z;
     var alpha = Math.max(0.15, Math.min(1, (facing + 0.3) / 1.3));
 
-    // Жёлтый цвет зон
     ctx.strokeStyle = "rgba(255, 215, 0, " + alpha + ")"; 
     ctx.lineWidth = 5;
     
@@ -444,13 +434,11 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  // ---------- Корабль в 3D (Пирамида) ----------
   function drawShip3D() {
     var p = project(state.ship); if (!p) return;
     var size = Math.max(6, Math.min(18, 12 * p.scale));
     
     var ang = state.heading * Math.PI / 180;
-    // Направление "вперёд" на экране
     var ahead = v3(state.ship.x + Math.cos(ang)*10, state.ship.y, state.ship.z + Math.sin(ang)*10);
     var pa = project(ahead);
     var screenAng = pa ? Math.atan2(pa.y - p.y, pa.x - p.x) : 0;
@@ -459,16 +447,129 @@
     ctx.translate(p.x, p.y); 
     ctx.rotate(screenAng);
     
-    // Отрисовка пирамиды (тетраэдра) с гранями
-    // Верхняя грань (светлая)
+    // Отрисовка пирамиды (тетраэдра)
     ctx.beginPath();
-    ctx.moveTo(size * 1.5, 0); // Нос
-    ctx.lineTo(-size * 0.8, size * 0.9); // Левый низ
-    ctx.lineTo(-size * 0.8, -size * 0.9); // Правый низ
+    ctx.moveTo(size * 1.5, 0); 
+    ctx.lineTo(-size * 0.8, size * 0.9); 
+    ctx.lineTo(-size * 0.8, -size * 0.9); 
     ctx.closePath();
     ctx.fillStyle = "#e0e8f0"; 
     ctx.fill();
 
-    // Боковая грань (темнее)
     ctx.beginPath();
-    ctx
+    ctx.moveTo(size * 1.5, 0); 
+    ctx.lineTo(-size * 0.8, size * 0.9); 
+    ctx.lineTo(-size * 1.2, 0); 
+    ctx.closePath();
+    ctx.fillStyle = "#a0b0c0"; 
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(size * 1.5, 0); 
+    ctx.lineTo(-size * 0.8, -size * 0.9); 
+    ctx.lineTo(-size * 1.2, 0); 
+    ctx.closePath();
+    ctx.fillStyle = "#c0d0e0"; 
+    ctx.fill();
+    
+    if (engineThrusting && state.fuel > 0) {
+      ctx.beginPath(); 
+      ctx.moveTo(-size*1.2, size*0.4); 
+      ctx.lineTo(-size*2.2, 0); 
+      ctx.lineTo(-size*1.2, -size*0.4);
+      ctx.fillStyle = "#ff9e4e"; ctx.fill();
+    }
+    
+    ctx.restore();
+  }
+
+  function loop(timestamp) {
+    if (!lastTimestamp) lastTimestamp = timestamp;
+    var dt = (timestamp - lastTimestamp) / 1000;
+    lastTimestamp = timestamp; if (dt > 0.1) dt = 0.1;
+
+    if (running && state && state.status === "flying") {
+      accumulatedTime += dt;
+      while (accumulatedTime >= STEP) {
+        stepPhysics(STEP); accumulatedTime -= STEP;
+        if (!running || state.status !== "flying") break;
+      }
+      updateHud();
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  function startFlight() {
+    if (!state || state.status === "flying" || state.status === "won" || state.status === "lost") return;
+    state.status = "flying"; running = true; lastTimestamp = 0; accumulatedTime = 0;
+    hideMessage(); updateButtons();
+  }
+
+  function resetGame() { resetState(); render(); }
+
+  engineBtns.forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      if (state && state.status === "flying") return;
+      currentEngine = parseInt(btn.dataset.idx, 10);
+      engineBtns.forEach(function(b) { b.classList.remove("active"); });
+      btn.classList.add("active");
+    });
+  });
+
+  fuelSlider.addEventListener("input", function() { fuelValue.textContent = fuelSlider.value; });
+
+  burnBtn.addEventListener("mousedown", function() { if(state && state.status==="flying" && state.fuel>0) engineThrusting = true; });
+  burnBtn.addEventListener("mouseup", function() { engineThrusting = false; });
+  burnBtn.addEventListener("mouseleave", function() { engineThrusting = false; });
+  burnBtn.addEventListener("touchstart", function(e) { e.preventDefault(); if(state && state.status==="flying" && state.fuel>0) engineThrusting = true; });
+  burnBtn.addEventListener("touchend", function(e) { e.preventDefault(); engineThrusting = false; });
+
+  function bindHold(btn, on, off) {
+    btn.addEventListener("mousedown", function() { if(state && state.status==="flying" && state.fuel>0) on(); });
+    btn.addEventListener("mouseup", off);
+    btn.addEventListener("mouseleave", off);
+    btn.addEventListener("touchstart", function(e) { e.preventDefault(); if(state && state.status==="flying" && state.fuel>0) on(); });
+    btn.addEventListener("touchend", function(e) { e.preventDefault(); off(); });
+  }
+  bindHold(rcsLeftBtn, function(){ rcsLeft = true; }, function(){ rcsLeft = false; });
+  bindHold(rcsRightBtn, function(){ rcsRight = true; }, function(){ rcsRight = false; });
+  bindHold(rcsDownBtn, function(){ rcsDown = true; }, function(){ rcsDown = false; });
+
+  startBtn.addEventListener("click", startFlight);
+  resetBtn.addEventListener("click", resetGame);
+  restartBtn.addEventListener("click", resetGame);
+
+  document.addEventListener("keydown", function (e) {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Spacebar", "w", "a", "s", "d", "W", "A", "S", "D"].includes(e.key)) {
+      e.preventDefault();
+    }
+    
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
+    
+    if ((e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") && state && state.status === "flying" && state.fuel > 0) {
+      engineThrusting = true;
+    }
+    if (e.key === "Enter") {
+      if (state && state.status === "idle") startFlight();
+      else if (state && (state.status === "won" || state.status === "lost")) resetGame();
+    }
+  });
+
+  document.addEventListener("keyup", function (e) {
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
+    if (e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+      engineThrusting = false;
+    }
+  });
+
+  fuelValue.textContent = fuelSlider.value;
+  engineBtns[1].classList.add("active");
+  fitCanvas();
+  resetState();
+  requestAnimationFrame(loop);
+})();
