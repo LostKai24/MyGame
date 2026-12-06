@@ -49,14 +49,19 @@
         <button id="reset-btn" type="button">Сброс</button>
       </div>
       
-      <!-- НОВАЯ КНОПКА ПРИЗЕМЛЕНИЯ -->
+      <!-- НОВЫЕ КНОПКИ ВВЕРХ/ВНИЗ -->
+      <div class="button-row" style="grid-template-columns: 1fr 1fr;">
+        <button id="rcs-up" class="rcs-btn" type="button">▲ Вверх (Q)</button>
+        <button id="rcs-down" class="rcs-btn" type="button">▼ Вниз (E)</button>
+      </div>
+
+      <!-- Кнопка приземления -->
       <div class="button-row" style="grid-template-columns: 1fr;">
         <button id="land-btn" type="button" disabled style="background: #2a3350; color: #6c7796;">Приземление</button>
       </div>
       
       <div class="button-row rcs-row">
         <button id="rcs-left" class="rcs-btn" type="button">◀ Поворот (A)</button>
-        <button id="rcs-down" class="rcs-btn" type="button">▼ Тормоз (S)</button>
         <button id="rcs-right" class="rcs-btn" type="button">Поворот ▶ (D)</button>
       </div>
     </footer>
