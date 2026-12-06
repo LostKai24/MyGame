@@ -24,6 +24,7 @@
   var rcsRightBtn = document.getElementById("rcs-right");
   var rcsUpBtn = document.getElementById("rcs-up");
   var rcsDownBtn = document.getElementById("rcs-down");
+  var rcsBrakeBtn = document.getElementById("rcs-brake"); // Вернули тормоз
 
   var messageBox = document.getElementById("message");
   var messageTitle = document.getElementById("message-title");
@@ -63,8 +64,8 @@
   var STEP = 1 / 120;
   
   var engineThrusting = false;
-  var rcsLeft = false, rcsRight = false, rcsUp = false, rcsDown = false;
-  var keys = { left: false, right: false, up: false, down: false };
+  var rcsLeft = false, rcsRight = false, rcsUp = false, rcsDown = false, rcsBrake = false;
+  var keys = { left: false, right: false, up: false, down: false, brake: false };
 
   function fitCanvas() {
     var wrap = canvas.parentElement;
@@ -76,7 +77,7 @@
   }
   window.addEventListener("resize", function () { fitCanvas(); render(); });
 
-  // Камера
+  // Камера (мышь)
   canvas.addEventListener("mousedown", function(e) { isDragging = true; lastMouseX = e.clientX; lastMouseY = e.clientY; });
   window.addEventListener("mousemove", function(e) {
     if (!isDragging) return;
@@ -88,6 +89,7 @@
   });
   window.addEventListener("mouseup", function() { isDragging = false; });
   
+  // Камера (тач)
   canvas.addEventListener("touchstart", function(e) {
     if (e.touches.length === 1) { isDragging = true; lastMouseX = e.touches[0].clientX; lastMouseY = e.touches[0].clientY; }
   });
@@ -168,12 +170,12 @@
       time: 0, fuel: startFuel,
       trail: [v3(sx, sy, sz)], status: "idle",
       zones: randomLandingZones(2),
-      yaw: 90, // Рыскание (горизонтальный поворот)
-      pitch: 0 // Тангаж (наклон вверх/вниз)
+      yaw: 90, // Горизонтальный поворот
+      pitch: 0 // Наклон вверх/вниз
     };
 
     running = false; accumulatedTime = 0; lastTimestamp = 0;
-    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false;
+    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false; rcsBrake = false;
     
     camera.target = { x: sx, y: sy, z: sz };
     camera.yaw = 0.6; camera.pitch = 0.25; camera.distance = 150;
@@ -230,6 +232,7 @@
     rcsRightBtn.disabled = !flying || state.fuel <= 0;
     rcsUpBtn.disabled = !flying || state.fuel <= 0;
     rcsDownBtn.disabled = !flying || state.fuel <= 0;
+    rcsBrakeBtn.disabled = !flying || state.fuel <= 0;
     fuelSlider.disabled = flying || finished;
     engineBtns.forEach(b => b.disabled = flying || finished);
   }
@@ -238,7 +241,7 @@
     messageTitle.textContent = title; messageText.textContent = text;
     messageBox.classList.remove("hidden");
   }
-  function hideMessage() { messageBox.classList.remove("hidden"); messageBox.classList.add("hidden"); }
+  function hideMessage() { messageBox.classList.add("hidden"); }
 
   function accelAt(p) {
     var e = WORLD.earth, m = WORLD.moon;
@@ -261,7 +264,7 @@
     var s = state.ship;
     var a = accelAt(s);
 
-    // Камера плавно следует за кораблём
+    // Камера следует за кораблём
     camera.target.x += (s.x - camera.target.x) * 15 * dt;
     camera.target.y += (s.y - camera.target.y) * 15 * dt;
     camera.target.z += (s.z - camera.target.z) * 15 * dt;
@@ -274,11 +277,22 @@
       if (rcsUp || keys.up) { state.pitch += rotSpeed * dt; state.fuel -= 2 * dt; }
       if (rcsDown || keys.down) { state.pitch -= rotSpeed * dt; state.fuel -= 2 * dt; }
       
-      // Ограничиваем тангаж, чтобы не кувыркаться
       state.pitch = Math.max(-80, Math.min(80, state.pitch));
     }
 
-    // Вычисляем вектор тяги на основе углов
+    // Тормоз (гасим скорость)
+    if (rcsBrake || keys.brake) {
+      var spd = shipSpeed();
+      if (spd > 0.1) {
+        var brakeFactor = Math.max(0, 1 - 2.5 * dt);
+        s.vx *= brakeFactor;
+        s.vy *= brakeFactor;
+        s.vz *= brakeFactor;
+        state.fuel -= 10 * dt;
+      }
+    }
+
+    // Тяга
     var radYaw = state.yaw * Math.PI / 180;
     var radPitch = state.pitch * Math.PI / 180;
     
@@ -289,7 +303,6 @@
       if (state.fuel < 0) state.fuel = 0;
     }
 
-    // Направление тяги (3D)
     var thrustX = Math.cos(radPitch) * Math.cos(radYaw) * force;
     var thrustY = Math.sin(radPitch) * force;
     var thrustZ = Math.cos(radPitch) * Math.sin(radYaw) * force;
@@ -336,7 +349,7 @@
 
   function endGame(status, title, text) {
     state.status = status; running = false; 
-    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false;
+    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false; rcsBrake = false;
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
@@ -460,7 +473,7 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  // --- 3D-отрисовка корабля с учётом наклона ---
+  // --- 3D-отрисовка корабля ---
   function drawShip3D() {
     var s = state.ship;
     var size = 12; 
@@ -468,18 +481,14 @@
     var radYaw = state.yaw * Math.PI / 180;
     var radPitch = state.pitch * Math.PI / 180;
 
-    // Вектор направления носа (в 3D)
     var forward = v3(Math.cos(radPitch) * Math.cos(radYaw), Math.sin(radPitch), Math.cos(radPitch) * Math.sin(radYaw));
-    // Вектор "вправо" (перпендикулярен носу и оси Y)
     var right = v3(Math.cos(radYaw + Math.PI/2), 0, Math.sin(radYaw + Math.PI/2));
-    // Вектор "вверх" (перпендикулярен носу и right)
     var up = v3(
       forward.y * right.z - forward.z * right.y,
       forward.z * right.x - forward.x * right.z,
       forward.x * right.y - forward.y * right.x
     );
 
-    // 4 вершины пирамиды в мировых координатах
     var nose = v3(s.x + forward.x * size, s.y + forward.y * size, s.z + forward.z * size);
     var baseCenter = v3(s.x - forward.x * size * 0.5, s.y - forward.y * size * 0.5, s.z - forward.z * size * 0.5);
     
@@ -570,10 +579,12 @@
     btn.addEventListener("touchstart", function(e) { e.preventDefault(); if(state && state.status==="flying" && state.fuel>0) on(); });
     btn.addEventListener("touchend", function(e) { e.preventDefault(); off(); });
   }
+  
   bindHold(rcsLeftBtn, function(){ rcsLeft = true; }, function(){ rcsLeft = false; });
   bindHold(rcsRightBtn, function(){ rcsRight = true; }, function(){ rcsRight = false; });
   bindHold(rcsUpBtn, function(){ rcsUp = true; }, function(){ rcsUp = false; });
   bindHold(rcsDownBtn, function(){ rcsDown = true; }, function(){ rcsDown = false; });
+  bindHold(rcsBrakeBtn, function(){ rcsBrake = true; }, function(){ rcsBrake = false; });
 
   startBtn.addEventListener("click", startFlight);
   resetBtn.addEventListener("click", resetGame);
@@ -586,8 +597,9 @@
     
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
-    if (e.key === "q" || e.key === "Q") keys.up = true;     // Нос вверх
-    if (e.key === "e" || e.key === "E") keys.down = true;   // Нос вниз
+    if (e.key === "q" || e.key === "Q") keys.up = true;
+    if (e.key === "e" || e.key === "E") keys.down = true;
+    if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") keys.brake = true;
     
     if ((e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") && state && state.status === "flying" && state.fuel > 0) {
       engineThrusting = true;
@@ -603,6 +615,7 @@
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
     if (e.key === "q" || e.key === "Q") keys.up = false;
     if (e.key === "e" || e.key === "E") keys.down = false;
+    if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") keys.brake = false;
     if (e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
       engineThrusting = false;
     }
