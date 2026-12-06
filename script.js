@@ -22,6 +22,7 @@
   
   var rcsLeftBtn = document.getElementById("rcs-left");
   var rcsRightBtn = document.getElementById("rcs-right");
+  var rcsUpBtn = document.getElementById("rcs-up");
   var rcsDownBtn = document.getElementById("rcs-down");
 
   var messageBox = document.getElementById("message");
@@ -62,8 +63,8 @@
   var STEP = 1 / 120;
   
   var engineThrusting = false;
-  var rcsLeft = false, rcsRight = false, rcsDown = false;
-  var keys = { left: false, right: false, down: false };
+  var rcsLeft = false, rcsRight = false, rcsUp = false, rcsDown = false;
+  var keys = { left: false, right: false, up: false, down: false };
 
   function fitCanvas() {
     var wrap = canvas.parentElement;
@@ -75,41 +76,27 @@
   }
   window.addEventListener("resize", function () { fitCanvas(); render(); });
 
-  // Вращение камеры мышкой
-  canvas.addEventListener("mousedown", function(e) {
-    isDragging = true;
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
-  });
+  // Камера
+  canvas.addEventListener("mousedown", function(e) { isDragging = true; lastMouseX = e.clientX; lastMouseY = e.clientY; });
   window.addEventListener("mousemove", function(e) {
     if (!isDragging) return;
-    var dx = e.clientX - lastMouseX;
-    var dy = e.clientY - lastMouseY;
+    var dx = e.clientX - lastMouseX, dy = e.clientY - lastMouseY;
     camera.yaw -= dx * 0.005;
     camera.pitch -= dy * 0.005;
     camera.pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camera.pitch));
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
+    lastMouseX = e.clientX; lastMouseY = e.clientY;
   });
   window.addEventListener("mouseup", function() { isDragging = false; });
   
-  // Вращение камеры тачем
   canvas.addEventListener("touchstart", function(e) {
-    if (e.touches.length === 1) {
-      isDragging = true;
-      lastMouseX = e.touches[0].clientX;
-      lastMouseY = e.touches[0].clientY;
-    }
+    if (e.touches.length === 1) { isDragging = true; lastMouseX = e.touches[0].clientX; lastMouseY = e.touches[0].clientY; }
   });
   window.addEventListener("touchmove", function(e) {
     if (!isDragging || e.touches.length !== 1) return;
-    var dx = e.touches[0].clientX - lastMouseX;
-    var dy = e.touches[0].clientY - lastMouseY;
-    camera.yaw -= dx * 0.005;
-    camera.pitch -= dy * 0.005;
+    var dx = e.touches[0].clientX - lastMouseX, dy = e.touches[0].clientY - lastMouseY;
+    camera.yaw -= dx * 0.005; camera.pitch -= dy * 0.005;
     camera.pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camera.pitch));
-    lastMouseX = e.touches[0].clientX;
-    lastMouseY = e.touches[0].clientY;
+    lastMouseX = e.touches[0].clientX; lastMouseY = e.touches[0].clientY;
   });
   window.addEventListener("touchend", function() { isDragging = false; });
 
@@ -137,15 +124,8 @@
     for (var i = 0; i < count; i++) {
       var lat = (Math.random() - 0.5) * Math.PI * 0.8; 
       var lon = Math.random() * Math.PI * 2;
-      var dy = Math.sin(lat);
-      var dx = Math.cos(lat) * Math.cos(lon);
-      var dz = Math.cos(lat) * Math.sin(lon);
-
-      zones.push({ 
-        dir: v3(dx, dy, dz), 
-        width: 0.25 + Math.random() * 0.2, 
-        id: i + 1 
-      });
+      var dy = Math.sin(lat), dx = Math.cos(lat) * Math.cos(lon), dz = Math.cos(lat) * Math.sin(lon);
+      zones.push({ dir: v3(dx, dy, dz), width: 0.25 + Math.random() * 0.2, id: i + 1 });
     }
     return zones;
   }
@@ -155,7 +135,6 @@
     var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len === 0) return false;
     dx /= len; dy /= len; dz /= len;
-
     var dot = dx * zone.dir.x + dy * zone.dir.y + dz * zone.dir.z;
     var angle = Math.acos(Math.max(-1, Math.min(1, dot)));
     return angle <= zone.width;
@@ -182,20 +161,22 @@
     var startFuel = parseFloat(fuelSlider.value);
 
     state = {
-      ship: { x: sx, y: sy, z: sz, vx: tangent.x * START_SPEED, vy: tangent.y * START_SPEED, vz: tangent.z * START_SPEED },
+      ship: { 
+        x: sx, y: sy, z: sz, 
+        vx: tangent.x * START_SPEED, vy: tangent.y * START_SPEED, vz: tangent.z * START_SPEED 
+      },
       time: 0, fuel: startFuel,
       trail: [v3(sx, sy, sz)], status: "idle",
       zones: randomLandingZones(2),
-      heading: 90
+      yaw: 90, // Рыскание (горизонтальный поворот)
+      pitch: 0 // Тангаж (наклон вверх/вниз)
     };
 
     running = false; accumulatedTime = 0; lastTimestamp = 0;
-    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
+    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false;
     
     camera.target = { x: sx, y: sy, z: sz };
-    camera.yaw = 0.6; 
-    camera.pitch = 0.25;
-    camera.distance = 150;
+    camera.yaw = 0.6; camera.pitch = 0.25; camera.distance = 150;
 
     hudTarget.textContent = "1–2";
     updateHud(); hideMessage(); updateButtons();
@@ -215,9 +196,7 @@
     if (state.status === "flying") {
       var inZone = false;
       for (var i = 0; i < state.zones.length; i++) {
-        if (checkLandedInZone(state.ship, WORLD.moon, state.zones[i])) {
-          inZone = true; break;
-        }
+        if (checkLandedInZone(state.ship, WORLD.moon, state.zones[i])) { inZone = true; break; }
       }
       var distanceToMoon = dist(state.ship, WORLD.moon) - WORLD.moon.r;
       var speed = shipSpeed();
@@ -244,15 +223,13 @@
   function updateButtons() {
     var flying = state && state.status === "flying";
     var finished = state && (state.status === "won" || state.status === "lost");
-
     startBtn.disabled = flying || finished;
     resetBtn.disabled = false;
     burnBtn.disabled = !flying || state.fuel <= 0;
-    
     rcsLeftBtn.disabled = !flying || state.fuel <= 0;
     rcsRightBtn.disabled = !flying || state.fuel <= 0;
+    rcsUpBtn.disabled = !flying || state.fuel <= 0;
     rcsDownBtn.disabled = !flying || state.fuel <= 0;
-    
     fuelSlider.disabled = flying || finished;
     engineBtns.forEach(b => b.disabled = flying || finished);
   }
@@ -261,7 +238,7 @@
     messageTitle.textContent = title; messageText.textContent = text;
     messageBox.classList.remove("hidden");
   }
-  function hideMessage() { messageBox.classList.add("hidden"); }
+  function hideMessage() { messageBox.classList.remove("hidden"); messageBox.classList.add("hidden"); }
 
   function accelAt(p) {
     var e = WORLD.earth, m = WORLD.moon;
@@ -289,6 +266,22 @@
     camera.target.y += (s.y - camera.target.y) * 15 * dt;
     camera.target.z += (s.z - camera.target.z) * 15 * dt;
 
+    // Вращение (Рыскание и Тангаж)
+    if (state.fuel > 0) {
+      var rotSpeed = 45; // градусов в секунду
+      if (rcsLeft || keys.left) { state.yaw -= rotSpeed * dt; state.fuel -= 2 * dt; }
+      if (rcsRight || keys.right) { state.yaw += rotSpeed * dt; state.fuel -= 2 * dt; }
+      if (rcsUp || keys.up) { state.pitch += rotSpeed * dt; state.fuel -= 2 * dt; }
+      if (rcsDown || keys.down) { state.pitch -= rotSpeed * dt; state.fuel -= 2 * dt; }
+      
+      // Ограничиваем тангаж, чтобы не кувыркаться
+      state.pitch = Math.max(-80, Math.min(80, state.pitch));
+    }
+
+    // Вычисляем вектор тяги на основе углов
+    var radYaw = state.yaw * Math.PI / 180;
+    var radPitch = state.pitch * Math.PI / 180;
+    
     var force = 0;
     if (engineThrusting && state.fuel > 0) {
       force = ENGINES[currentEngine].force;
@@ -296,34 +289,13 @@
       if (state.fuel < 0) state.fuel = 0;
     }
 
-    var rad = state.heading * Math.PI / 180;
-    var thrustX = Math.cos(rad) * force;
-    var thrustZ = Math.sin(rad) * force;
-
-    if (state.fuel > 0) {
-      if (rcsLeft || keys.left) {
-        state.heading = (state.heading - 90 * dt) % 360;
-        if (state.heading < 0) state.heading += 360;
-        state.fuel -= 5 * dt;
-      }
-      if (rcsRight || keys.right) {
-        state.heading = (state.heading + 90 * dt) % 360;
-        state.fuel -= 5 * dt;
-      }
-      if (rcsDown || keys.down) {
-        var spd = shipSpeed();
-        if (spd > 0.1) {
-          var brakeFactor = Math.max(0, 1 - 2.5 * dt);
-          s.vx *= brakeFactor;
-          s.vy *= brakeFactor;
-          s.vz *= brakeFactor;
-          state.fuel -= 10 * dt;
-        }
-      }
-    }
+    // Направление тяги (3D)
+    var thrustX = Math.cos(radPitch) * Math.cos(radYaw) * force;
+    var thrustY = Math.sin(radPitch) * force;
+    var thrustZ = Math.cos(radPitch) * Math.sin(radYaw) * force;
 
     s.vx += (a.ax + thrustX) * dt;
-    s.vy += a.ay * dt;
+    s.vy += (a.ay + thrustY) * dt;
     s.vz += (a.az + thrustZ) * dt;
     
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
@@ -364,7 +336,7 @@
 
   function endGame(status, title, text) {
     state.status = status; running = false; 
-    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsDown = false;
+    engineThrusting = false; rcsLeft = false; rcsRight = false; rcsUp = false; rcsDown = false;
     updateButtons(); updateHud(); showMessage(title, text); render();
   }
 
@@ -414,16 +386,10 @@
     var r = body.r * p.scale; if (r < 1) return;
 
     var grad = ctx.createRadialGradient(p.x - r*0.3, p.y - r*0.3, r*0.1, p.x, p.y, r);
-    grad.addColorStop(0, color1); 
-    grad.addColorStop(0.7, color2);
-    grad.addColorStop(1, "#000000");
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
-    ctx.fillStyle = grad; ctx.fill();
+    grad.addColorStop(0, color1); grad.addColorStop(0.7, color2); grad.addColorStop(1, "#000000");
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2); ctx.fillStyle = grad; ctx.fill();
     
-    ctx.beginPath(); 
-    ctx.arc(p.x - r*0.2, p.y - r*0.2, r*0.15, 0, Math.PI*2);
-    ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fill();
-
+    ctx.beginPath(); ctx.arc(p.x - r*0.2, p.y - r*0.2, r*0.15, 0, Math.PI*2); ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(label, p.x, p.y + r + 16);
   }
 
@@ -433,26 +399,12 @@
   }
 
   function drawZone(zone) {
-    var m = WORLD.moon;
-    var centerW = zoneCenterWorld(zone);
-    
-    var n = zone.dir;
-    var t1 = v3(1, 0, 0);
+    var m = WORLD.moon, centerW = zoneCenterWorld(zone);
+    var n = zone.dir, t1 = v3(1, 0, 0);
     if (Math.abs(n.x) > 0.9) t1 = v3(0, 1, 0);
-    
-    var t2 = v3(
-      n.y * t1.z - n.z * t1.y,
-      n.z * t1.x - n.x * t1.z,
-      n.x * t1.y - n.y * t1.x
-    );
-    var t2len = length(t2);
-    t2.x /= t2len; t2.y /= t2len; t2.z /= t2len;
-    
-    var t1f = v3(
-      t2.y * n.z - t2.z * n.y,
-      t2.z * n.x - t2.x * n.z,
-      t2.x * n.y - t2.y * n.x
-    );
+    var t2 = v3(n.y * t1.z - n.z * t1.y, n.z * t1.x - n.x * t1.z, n.x * t1.y - n.y * t1.x);
+    var t2len = length(t2); t2.x /= t2len; t2.y /= t2len; t2.z /= t2len;
+    var t1f = v3(t2.y * n.z - t2.z * n.y, t2.z * n.x - t2.x * n.z, t2.x * n.y - t2.y * n.x);
 
     var lines = [];
     for (var side = -1; side <= 1; side += 2) {
@@ -460,11 +412,9 @@
       for (var j = 0; j <= 36; j++) {
         var lon = (j / 36) * Math.PI * 2;
         var lat = zone.width * side;
-        
         var wx = m.x + m.r * (n.x * Math.cos(lat) + (t1f.x * Math.cos(lon) + t2.x * Math.sin(lon)) * Math.sin(lat));
         var wy = m.y + m.r * (n.y * Math.cos(lat) + (t1f.y * Math.cos(lon) + t2.y * Math.sin(lon)) * Math.sin(lat));
         var wz = m.z + m.r * (n.z * Math.cos(lat) + (t1f.z * Math.cos(lon) + t2.z * Math.sin(lon)) * Math.sin(lat));
-        
         var proj = project(v3(wx, wy, wz));
         if (proj) arcPoints.push(proj);
       }
@@ -473,14 +423,11 @@
 
     var c = centerW;
     var toCam = v3(camera.target.x - c.x, camera.target.y - c.y, camera.target.z - c.z);
-    var len = length(toCam) || 1;
-    toCam.x /= len; toCam.y /= len; toCam.z /= len;
+    var len = length(toCam) || 1; toCam.x /= len; toCam.y /= len; toCam.z /= len;
     var facing = toCam.x*n.x + toCam.y*n.y + toCam.z*n.z;
     var alpha = Math.max(0.15, Math.min(1, (facing + 0.3) / 1.3));
 
-    ctx.strokeStyle = "rgba(255, 215, 0, " + alpha + ")"; 
-    ctx.lineWidth = 5;
-    
+    ctx.strokeStyle = "rgba(255, 215, 0, " + alpha + ")"; ctx.lineWidth = 5;
     for (var l = 0; l < lines.length; l++) {
       var pts = lines[l];
       if (pts.length < 2) continue;
@@ -495,10 +442,7 @@
 
     var labelP = project(centerW);
     if (labelP) {
-      ctx.fillStyle = "rgba(255, 215, 0, " + alpha + ")";
-      ctx.font = "bold 14px system-ui";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(255, 215, 0, " + alpha + ")"; ctx.font = "bold 14px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(String(zone.id), labelP.x, labelP.y);
     }
   }
@@ -516,68 +460,56 @@
     ctx.strokeStyle = "rgba(120, 200, 255, 0.75)"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
-  // --- Истинная 3D-отрисовка корабля (Пирамида) ---
+  // --- 3D-отрисовка корабля с учётом наклона ---
   function drawShip3D() {
     var s = state.ship;
     var size = 12; 
     
-    // 1. Вычисляем 3D-координаты вершин пирамиды
-    var nose = v3(s.x + Math.cos(state.heading * Math.PI / 180) * size, s.y, s.z + Math.sin(state.heading * Math.PI / 180) * size);
-    var backLeft = v3(
-      s.x + Math.cos((state.heading + 140) * Math.PI / 180) * size, 
-      s.y + size * 0.6, 
-      s.z + Math.sin((state.heading + 140) * Math.PI / 180) * size
-    );
-    var backRight = v3(
-      s.x + Math.cos((state.heading - 140) * Math.PI / 180) * size, 
-      s.y + size * 0.6, 
-      s.z + Math.sin((state.heading - 140) * Math.PI / 180) * size
-    );
-    var backBottom = v3(
-      s.x + Math.cos(state.heading * Math.PI / 180) * -size * 0.5, 
-      s.y - size * 0.6, 
-      s.z + Math.sin(state.heading * Math.PI / 180) * -size * 0.5
+    var radYaw = state.yaw * Math.PI / 180;
+    var radPitch = state.pitch * Math.PI / 180;
+
+    // Вектор направления носа (в 3D)
+    var forward = v3(Math.cos(radPitch) * Math.cos(radYaw), Math.sin(radPitch), Math.cos(radPitch) * Math.sin(radYaw));
+    // Вектор "вправо" (перпендикулярен носу и оси Y)
+    var right = v3(Math.cos(radYaw + Math.PI/2), 0, Math.sin(radYaw + Math.PI/2));
+    // Вектор "вверх" (перпендикулярен носу и right)
+    var up = v3(
+      forward.y * right.z - forward.z * right.y,
+      forward.z * right.x - forward.x * right.z,
+      forward.x * right.y - forward.y * right.x
     );
 
-    // 2. Проецируем вершины на экран
-    var pNose = project(nose);
-    var pLeft = project(backLeft);
-    var pRight = project(backRight);
-    var pBottom = project(backBottom);
+    // 4 вершины пирамиды в мировых координатах
+    var nose = v3(s.x + forward.x * size, s.y + forward.y * size, s.z + forward.z * size);
+    var baseCenter = v3(s.x - forward.x * size * 0.5, s.y - forward.y * size * 0.5, s.z - forward.z * size * 0.5);
+    
+    var bLeft = v3(baseCenter.x - right.x * size * 0.8 + up.x * size * 0.8, baseCenter.y - right.y * size * 0.8 + up.y * size * 0.8, baseCenter.z - right.z * size * 0.8 + up.z * size * 0.8);
+    var bRight = v3(baseCenter.x + right.x * size * 0.8 + up.x * size * 0.8, baseCenter.y + right.y * size * 0.8 + up.y * size * 0.8, baseCenter.z + right.z * size * 0.8 + up.z * size * 0.8);
+    var bBottom = v3(baseCenter.x - up.x * size * 0.8, baseCenter.y - up.y * size * 0.8, baseCenter.z - up.z * size * 0.8);
 
+    var pNose = project(nose), pLeft = project(bLeft), pRight = project(bRight), pBottom = project(bBottom);
     if (!pNose || !pLeft || !pRight || !pBottom) return;
 
-    // 3. Сортируем грани по глубине
     var faces = [
       { p: [pNose, pLeft, pRight], color: "#e0e8f0", depth: (pNose.depth + pLeft.depth + pRight.depth) / 3 }, 
       { p: [pNose, pLeft, pBottom], color: "#a0b0c0", depth: (pNose.depth + pLeft.depth + pBottom.depth) / 3 }, 
       { p: [pNose, pRight, pBottom], color: "#c0d0e0", depth: (pNose.depth + pRight.depth + pBottom.depth) / 3 }, 
       { p: [pLeft, pRight, pBottom], color: "#8090a0", depth: (pLeft.depth + pRight.depth + pBottom.depth) / 3 }  
     ];
-
     faces.sort(function(a, b) { return b.depth - a.depth; });
 
-    // 4. Рисуем грани
     faces.forEach(function(face) {
       ctx.beginPath();
       ctx.moveTo(face.p[0].x, face.p[0].y);
       ctx.lineTo(face.p[1].x, face.p[1].y);
       ctx.lineTo(face.p[2].x, face.p[2].y);
       ctx.closePath();
-      ctx.fillStyle = face.color;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.2)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.fillStyle = face.color; ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.2)"; ctx.lineWidth = 1; ctx.stroke();
     });
 
-    // 5. Пламя двигателя
     if (engineThrusting && state.fuel > 0) {
-      var flameTip = v3(
-        s.x + Math.cos(state.heading * Math.PI / 180) * -size * 1.8, 
-        s.y, 
-        s.z + Math.sin(state.heading * Math.PI / 180) * -size * 1.8
-      );
+      var flameTip = v3(s.x - forward.x * size * 1.8, s.y - forward.y * size * 1.8, s.z - forward.z * size * 1.8);
       var pFlameTip = project(flameTip);
       if (pFlameTip) {
         ctx.beginPath();
@@ -585,8 +517,7 @@
         ctx.lineTo(pLeft.x, pLeft.y);
         ctx.lineTo(pFlameTip.x, pFlameTip.y);
         ctx.closePath();
-        ctx.fillStyle = "#ff9e4e";
-        ctx.fill();
+        ctx.fillStyle = "#ff9e4e"; ctx.fill();
       }
     }
   }
@@ -641,6 +572,7 @@
   }
   bindHold(rcsLeftBtn, function(){ rcsLeft = true; }, function(){ rcsLeft = false; });
   bindHold(rcsRightBtn, function(){ rcsRight = true; }, function(){ rcsRight = false; });
+  bindHold(rcsUpBtn, function(){ rcsUp = true; }, function(){ rcsUp = false; });
   bindHold(rcsDownBtn, function(){ rcsDown = true; }, function(){ rcsDown = false; });
 
   startBtn.addEventListener("click", startFlight);
@@ -648,13 +580,14 @@
   restartBtn.addEventListener("click", resetGame);
 
   document.addEventListener("keydown", function (e) {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Spacebar", "w", "a", "s", "d", "W", "A", "S", "D"].includes(e.key)) {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Spacebar", "w", "a", "s", "d", "q", "e", "W", "A", "S", "D", "Q", "E"].includes(e.key)) {
       e.preventDefault();
     }
     
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
-    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
+    if (e.key === "q" || e.key === "Q") keys.up = true;     // Нос вверх
+    if (e.key === "e" || e.key === "E") keys.down = true;   // Нос вниз
     
     if ((e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") && state && state.status === "flying" && state.fuel > 0) {
       engineThrusting = true;
@@ -668,7 +601,8 @@
   document.addEventListener("keyup", function (e) {
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
-    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
+    if (e.key === "q" || e.key === "Q") keys.up = false;
+    if (e.key === "e" || e.key === "E") keys.down = false;
     if (e.key === " " || e.key === "Spacebar" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
       engineThrusting = false;
     }
